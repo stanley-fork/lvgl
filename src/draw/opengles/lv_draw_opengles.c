@@ -30,7 +30,6 @@
  *      DEFINES
  *********************/
 
-#define DRAW_UNIT_ID_OPENGLES 6
 
 /**********************
  *      TYPEDEFS
@@ -64,7 +63,6 @@ static bool opengles_texture_cache_create_cb(cache_data_t * cached_data, void * 
 static void opengles_texture_cache_free_cb(cache_data_t * cached_data, void * user_data);
 static lv_cache_compare_res_t opengles_texture_cache_compare_cb(const cache_data_t * lhs, const cache_data_t * rhs);
 
-static int32_t dispatch(lv_draw_unit_t * draw_unit, lv_layer_t * layer);
 
 static bool opengles_takes(lv_draw_unit_t * draw_unit, lv_layer_t * layer, const lv_draw_dsc_t * dsc);
 static bool can_draw_fill(lv_draw_unit_t * draw_unit, lv_layer_t * layer, const lv_draw_fill_dsc_t * dsc);
@@ -152,11 +150,9 @@ static const lv_draw_unit_draw_cbs_t draw_cbs = {
 void lv_draw_opengles_init(void)
 {
     lv_draw_opengles_unit_t * draw_opengles_unit = lv_draw_create_unit(sizeof(lv_draw_opengles_unit_t));
-    draw_opengles_unit->base_unit.dispatch_cb = dispatch;
     draw_opengles_unit->base_unit.draw_cbs = &draw_cbs;
     /*No software fallback: OpenGL ES draws into textures, drop what it can't draw*/
     draw_opengles_unit->base_unit.fallback = NULL;
-    draw_opengles_unit->base_unit.id = DRAW_UNIT_ID_OPENGLES;
     draw_opengles_unit->base_unit.name = "OPENGLES";
     draw_opengles_unit->texture_cache = lv_cache_create(&lv_cache_class_lru_rb_count,
     sizeof(cache_data_t), LV_DRAW_OPENGLES_TEXTURE_CACHE_COUNT, (lv_cache_ops_t) {
@@ -319,32 +315,6 @@ static lv_cache_compare_res_t opengles_texture_cache_compare_cb(const cache_data
     }
 
     return 0;
-}
-
-static int32_t dispatch(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
-{
-    lv_draw_task_t * t = lv_draw_get_available_task(layer, NULL, DRAW_UNIT_ID_OPENGLES);
-    if(t == NULL) return -1;
-
-    unsigned int texture = layer_get_texture(layer);
-    if(texture == 0) {
-        lv_display_t * disp = lv_refr_get_disp_refreshing();
-        LV_ASSERT(layer != disp->layer_head);
-        LV_UNUSED(disp);
-        int32_t w = lv_area_get_width(&layer->buf_area);
-        int32_t h = lv_area_get_height(&layer->buf_area);
-
-        texture = create_texture(w, h, NULL);
-        layer->user_data = (void *)(uintptr_t)texture;
-    }
-
-    t->state = LV_DRAW_TASK_STATE_IN_PROGRESS;
-    lv_draw_unit_draw_task(draw_unit, t);
-    t->state = LV_DRAW_TASK_STATE_FINISHED;
-
-    /*The draw unit is free now. Request a new dispatching as it can get a new task*/
-    lv_draw_dispatch_request();
-    return 1;
 }
 
 static bool opengles_takes(lv_draw_unit_t * draw_unit, lv_layer_t * layer, const lv_draw_dsc_t * dsc)
@@ -700,6 +670,7 @@ static void draw_layer(lv_draw_unit_t * draw_unit, lv_layer_t * layer, const lv_
     }
 
     GL_CALL(glDeleteTextures(1, &src_texture));
+    src_layer->user_data = NULL;
     LV_PROFILER_DRAW_END;
 }
 
@@ -774,6 +745,14 @@ static void draw_triangle(lv_draw_unit_t * draw_unit, lv_layer_t * layer, const 
 
 static unsigned int layer_get_texture(lv_layer_t * layer)
 {
+    /*Create the texture of a child layer on its first use. The display's layer gets its texture from the driver.*/
+    lv_display_t * disp = lv_refr_get_disp_refreshing();
+    if(layer->user_data == NULL && disp && layer != disp->layer_head) {
+        int32_t w = lv_area_get_width(&layer->buf_area);
+        int32_t h = lv_area_get_height(&layer->buf_area);
+        layer->user_data = (void *)(uintptr_t)create_texture(w, h, NULL);
+    }
+
     return (unsigned int)(uintptr_t)layer->user_data;
 }
 

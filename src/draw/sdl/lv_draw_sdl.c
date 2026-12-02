@@ -20,7 +20,6 @@
 /*********************
  *      DEFINES
  *********************/
-#define DRAW_UNIT_ID_SDL     100
 
 /**********************
  *      TYPEDEFS
@@ -49,7 +48,6 @@ typedef struct {
 /**********************
  *  STATIC PROTOTYPES
  **********************/
-static int32_t dispatch(lv_draw_unit_t * draw_unit, lv_layer_t * layer);
 
 static bool sdl_takes(lv_draw_unit_t * draw_unit, lv_layer_t * layer, const lv_draw_dsc_t * dsc);
 static bool can_draw_fill(lv_draw_unit_t * draw_unit, lv_layer_t * layer, const lv_draw_fill_dsc_t * dsc);
@@ -175,11 +173,9 @@ static lv_cache_compare_res_t sdl_texture_cache_compare_cb(const cache_data_t * 
 void lv_draw_sdl_init(void)
 {
     lv_draw_sdl_unit_t * draw_sdl_unit = lv_draw_create_unit(sizeof(lv_draw_sdl_unit_t));
-    draw_sdl_unit->base_unit.dispatch_cb = dispatch;
     draw_sdl_unit->base_unit.draw_cbs = &draw_cbs;
     /*No software fallback: SDL draws into textures, drop what it can't draw*/
     draw_sdl_unit->base_unit.fallback = NULL;
-    draw_sdl_unit->base_unit.id = DRAW_UNIT_ID_SDL;
     draw_sdl_unit->base_unit.name = "SDL";
     draw_sdl_unit->texture_cache = lv_cache_create(&lv_cache_class_lru_rb_count,
     sizeof(cache_data_t), 128, (lv_cache_ops_t) {
@@ -195,36 +191,6 @@ void lv_draw_sdl_init(void)
 /**********************
  *   STATIC FUNCTIONS
  **********************/
-
-static int32_t dispatch(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
-{
-    lv_draw_task_t * t = lv_draw_get_available_task(layer, NULL, DRAW_UNIT_ID_SDL);
-    if(t == NULL) return -1;
-
-    lv_display_t * disp = lv_refr_get_disp_refreshing();
-    SDL_Texture * texture = layer_get_texture(layer);
-    if(layer != disp->layer_head && texture == NULL) {
-        void * buf = lv_draw_layer_alloc_buf(layer);
-        if(buf == NULL) {
-            t->state = LV_DRAW_TASK_STATE_FAILED;
-            return -1;
-        }
-
-        SDL_Renderer * renderer = lv_sdl_window_get_renderer(disp);
-        int32_t w = lv_area_get_width(&layer->buf_area);
-        int32_t h = lv_area_get_height(&layer->buf_area);
-        layer->user_data = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
-                                             SDL_TEXTUREACCESS_TARGET, w, h);
-    }
-
-    t->state = LV_DRAW_TASK_STATE_IN_PROGRESS;
-    lv_draw_unit_draw_task(draw_unit, t);
-    t->state = LV_DRAW_TASK_STATE_FINISHED;
-
-    /*The draw unit is free now. Request a new dispatching as it can get a new task*/
-    lv_draw_dispatch_request();
-    return 1;
-}
 
 static bool sdl_takes(lv_draw_unit_t * draw_unit, lv_layer_t * layer, const lv_draw_dsc_t * dsc)
 {
@@ -520,6 +486,7 @@ static void draw_layer(lv_draw_unit_t * draw_unit, lv_layer_t * layer, const lv_
     SDL_RenderCopyEx(renderer, src_texture, NULL, &rect, dsc->rotation / 10, &center, SDL_FLIP_NONE);
 
     SDL_DestroyTexture(src_texture);
+    src_layer->user_data = NULL;
     SDL_RenderSetClipRect(renderer, NULL);
 }
 
@@ -593,6 +560,18 @@ static void draw_triangle(lv_draw_unit_t * draw_unit, lv_layer_t * layer, const 
 
 static SDL_Texture * layer_get_texture(lv_layer_t * layer)
 {
+    /*The display's own layer is drawn to the window, it has no texture*/
+    lv_display_t * disp = lv_refr_get_disp_refreshing();
+    if(layer == disp->layer_head) return NULL;
+
+    /*Create the texture of a child layer on its first use*/
+    if(layer->user_data == NULL) {
+        SDL_Renderer * renderer = lv_sdl_window_get_renderer(disp);
+        int32_t w = lv_area_get_width(&layer->buf_area);
+        int32_t h = lv_area_get_height(&layer->buf_area);
+        layer->user_data = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, w, h);
+    }
+
     return layer->user_data;
 }
 
