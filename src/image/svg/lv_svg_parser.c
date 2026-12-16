@@ -23,7 +23,7 @@
     #define M_PI 3.1415926f
 #endif
 
-#define MAP_LEN(m) sizeof((m)) / sizeof((m[0]))
+#define MAP_LEN(m) (sizeof(m) / sizeof((m)[0]))
 
 #define CHECK_AND_RESIZE_ATTRS(a) \
     do { \
@@ -819,6 +819,8 @@ static const char * _parse_matrix(const char * str, const char * str_end, lv_svg
                 _multiply_matrix(matrix, &skm);
             }
             break;
+        default:
+            break;
     }
     return str;
 }
@@ -1256,6 +1258,8 @@ static void _process_path_value(lv_svg_node_t * node, lv_svg_attr_type_t type, c
                     cur_point.x = first_point.x;
                     cur_point.y = first_point.y;
                 }
+                break;
+            default:
                 break;
         }
 
@@ -1892,6 +1896,8 @@ static void _process_anim_attr_options(lv_svg_node_t * node, lv_svg_attr_type_t 
                 }
             }
             break;
+        default:
+            break;
     }
     attr->value.ival = 0;
 }
@@ -1964,22 +1970,22 @@ struct _transform_values_list {
 
 #define GET_NEXT_VALUE_PTR(ptr, ctx, type) \
     do { \
-        lv_svg_attr_values_list_t * list = ctx->list; \
+        lv_svg_attr_values_list_t * list = (ctx)->list; \
         if(!list) { \
-            ctx->mem_size = sizeof(type) * 4 + sizeof(uint32_t);\
-            ctx->list = lv_malloc_zeroed(ctx->mem_size); \
-            LV_ASSERT_MALLOC(ctx->list); \
-            ptr = (type *)(&(ctx->list->data)); \
-            ctx->list_count = 1; \
+            (ctx)->mem_size = sizeof(type) * 4 + sizeof(uint32_t);\
+            (ctx)->list = lv_malloc_zeroed((ctx)->mem_size); \
+            LV_ASSERT_MALLOC((ctx)->list); \
+            (ptr) = (type *)(&((ctx)->list->data)); \
+            (ctx)->list_count = 1; \
         } else { \
-            uint32_t mem = sizeof(type) * (ctx->list_count + 1) + sizeof(uint32_t); \
-            if(ctx->mem_size < mem) { \
-                ctx->mem_size = (ctx->list_count << 1) * sizeof(type) + sizeof(uint32_t); \
-                ctx->list = (lv_svg_attr_values_list_t *)lv_realloc(ctx->list, ctx->mem_size); \
-                LV_ASSERT_MALLOC(ctx->list); \
+            uint32_t mem = sizeof(type) * ((ctx)->list_count + 1) + sizeof(uint32_t); \
+            if((ctx)->mem_size < mem) { \
+                (ctx)->mem_size = ((ctx)->list_count << 1) * sizeof(type) + sizeof(uint32_t); \
+                (ctx)->list = (lv_svg_attr_values_list_t *)lv_realloc((ctx)->list, (ctx)->mem_size); \
+                LV_ASSERT_MALLOC((ctx)->list); \
             } \
-            ptr = (type *)(&(ctx->list->data)) + ctx->list_count; \
-            ctx->list_count++; \
+            (ptr) = (type *)(&((ctx)->list->data)) + (ctx)->list_count; \
+            (ctx)->list_count++; \
         } \
     } while(0)
 
@@ -2315,6 +2321,8 @@ static void _process_attr_tag(_lv_svg_parser_t * parser, lv_svg_node_t * node, _
         case LV_SVG_ATTR_TEXT_ANCHOR:
             LV_LOG_USER("Attribute not supported %.*s", (int)(tok_attr->name_end - tok_attr->name_start), tok_attr->name_start);
             // not support yet
+            break;
+        default:
             break;
     }
 
